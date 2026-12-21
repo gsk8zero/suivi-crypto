@@ -13,3 +13,5 @@ nav[hidden]{display:none}nav button{margin:0;border:0;border-radius:0;background
 .big{font-size:clamp(40px,13vw,72px);font-weight:900;color:#4ade80;text-shadow:0 0 24px #22c55e66}.hero.neg .big{color:#f87171}
 svg{width:100%;height:auto}details summary{cursor:pointer}
 label.t{display:block;margin-top:14px}.chips{display:flex;gap:6px}.chips button{padding:10px 0}input[type=range]{padding:0;accent-color:#22c55e}
+.chips button.on{border-color:#22c55e;color:#22c55e}button:disabled{opacity:.4}.alerte{border-color:#e0a030}nav button{min-width:0;padding-left:0;padding-right:0}
+button.petit{width:auto;margin:0;padding:6px 10px;font-size:13px}

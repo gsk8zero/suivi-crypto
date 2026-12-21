@@ -43,7 +43,7 @@ export function transactions(text) {
 }
 
 export function compute(txs, prices, mode = "zero") {
-  const hold = new Map(), cessions = [], issues = [], snaps = []; let acq = 0n;
+  const hold = new Map(), cessions = [], issues = [], snaps = []; let acq = 0n, deja = 0n;
   const add = (a, q) => hold.set(a, (hold.get(a) || 0n) + q);
   for (const t of txs) {
     if (t.eur > 0n && t.qty > 0n && ["BUY", "SELL", "SWAP", "INCOME"].includes(t.kind)) {
@@ -65,8 +65,8 @@ export function compute(txs, prices, mode = "zero") {
       if (missing.length) issues.push({ ts: t.ts, msg: `Prix manquant (${missing.join(", ")}) : plus-value non fiable.` });
       if (value < t.eur) { issues.push({ ts: t.ts, msg: "Valeur du portefeuille inférieure au prix de cession : données incomplètes ?" }); value = t.eur; }
       const fraction = value > 0n ? acq * t.eur / value : 0n;
-      cessions.push({ ts: t.ts, asset: t.asset, qty: t.qty, brut: t.eur, frais: t.fee, net, valeur: value, acq, fraction, pv: net - fraction, complete: !missing.length });
-      acq -= fraction; take(t.asset, t.qty);
+      cessions.push({ ts: t.ts, asset: t.asset, qty: t.qty, brut: t.eur, frais: t.fee, net, valeur: value, acq, fraction, deja, platform: t.platform, pv: net - fraction, complete: !missing.length });
+      acq -= fraction; deja += fraction; take(t.asset, t.qty);
     }
     snaps.push([t.ts, acq, new Map(hold)]);
   }
@@ -137,4 +137,39 @@ export function quantitePourNet(res, spot, params, hold, objectif) {
   let lo = 0n, hi = hold;
   for (let i = 0; i < 100; i++) { const mid = (lo + hi) / 2n; if (net(mid) >= objectif) hi = mid; else lo = mid; }
   return { qty: hi, atteint: true };
+}
+
+// Portage de crypto_fisc/tools.py : conversions, prix d'achat moyen, alertes, comptes etrangers.
+export function conversions(txs, prices) {
+  const g = new Map();
+  for (const t of txs) {
+    if (t.kind !== "SWAP") continue;
+    const k = [t.ts, t.platform, t.from, t.asset].join("|");
+    if (!g.has(k)) g.set(k, { ts: t.ts, platform: t.platform, de: t.from, vers: t.asset, cede: 0n, recu: 0n });
+    const x = g.get(k); x.cede += t.fromQty; x.recu += t.qty;
+  }
+  return [...g.values()].sort((a, b) => a.ts - b.ts).map(x => ({ ...x, prixBtc: x.de === "BTC" && x.recu && x.cede ? prices.get("BTC", x.ts, 7) : x.vers === "BTC" ? prices.get("BTC", x.ts, 7) : null }));
+}
+export function prixMoyens(txs) {
+  const m = new Map();
+  for (const t of txs) { if (t.kind !== "BUY" || t.qty <= 0n) continue; const a = m.get(t.asset) || { qty: 0n, eur: 0n }; a.qty += t.qty; a.eur += t.eur + t.fee; m.set(t.asset, a); }
+  for (const a of m.values()) a.avg = div(a.eur, a.qty);
+  return m;
+}
+export function alertes(cfg, latente, valeur, spot) {
+  const out = [], f = (x, d = 0) => num(x).toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const seuil = v => D(String(v));
+  if (cfg?.latent_above && latente >= seuil(cfg.latent_above)) out.push(`Plus-value latente ${f(latente)} € ≥ seuil ${f(seuil(cfg.latent_above))} €`);
+  if (cfg?.value_below && valeur <= seuil(cfg.value_below)) out.push(`Valeur du portefeuille ${f(valeur)} € ≤ seuil ${f(seuil(cfg.value_below))} €`);
+  for (const p of cfg?.prices || []) {
+    const cur = spot[p.asset]; if (cur === undefined) continue; const s = seuil(p.price_eur);
+    if (p.dir === "au-dessus" && cur >= s) out.push(`${p.asset} à ${f(cur, 2)} € ≥ seuil ${f(s, 2)} €`);
+    if (p.dir === "en-dessous" && cur <= s) out.push(`${p.asset} à ${f(cur, 2)} € ≤ seuil ${f(s, 2)} €`);
+  }
+  return out;
+}
+export function comptes(ledger) {
+  const m = new Map();
+  for (const r of ledger) { const ts = time(r.datetime_utc || ""); if (!r.plateforme || Number.isNaN(ts)) continue; const c = m.get(r.plateforme) || { premiere: ts, derniere: ts, annees: new Set() }; c.premiere = Math.min(c.premiere, ts); c.derniere = Math.max(c.derniere, ts); c.annees.add(year(ts)); m.set(r.plateforme, c); }
+  return [...m].map(([plateforme, c]) => ({ plateforme, ...c })).sort((a, b) => a.plateforme.localeCompare(b.plateforme));
 }
