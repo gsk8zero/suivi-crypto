@@ -38,7 +38,7 @@ export class Prices {
 }
 
 export function transactions(text) {
-  return csv(text).map(r => ({ kind: r.kind.trim().toUpperCase(), ts: time(r.datetime_utc), asset: r.asset.trim().toUpperCase(), qty: D(r.qty), eur: D(r.eur), fee: D(r.fee_eur), from: (r.from_asset || "").trim().toUpperCase(), fromQty: D(r.from_qty), platform: r.platform || "" }))
+  return csv(text).map(r => ({ kind: r.kind.trim().toUpperCase(), ts: time(r.datetime_utc), asset: r.asset.trim().toUpperCase(), qty: D(r.qty), eur: D(r.eur), fee: D(r.fee_eur), from: (r.from_asset || "").trim().toUpperCase(), fromQty: D(r.from_qty), platform: r.platform || "", note: r.note || "" }))
     .sort((a, b) => a.ts - b.ts);
 }
 

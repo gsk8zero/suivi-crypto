@@ -6,6 +6,7 @@ import * as empreinte from "./empreinte.js";
 import * as simulateur from "./simulateur.js";
 import * as declaration from "./declaration.js";
 import * as cours from "./cours.js";
+import * as analyses from "./analyses.js";
 import { D, S, mul, num, charger, resume, serie, taxSummary, held, alertes } from "./moteur.js";
 
 const app = document.getElementById("app"), nav = document.getElementById("nav");
@@ -125,7 +126,7 @@ const views = {
     return `<div class="hero ${cls(r.gain)}"><div class="t">Mon aventure crypto</div><div class="big">${opt.discret ? (pct > 0 ? "+" : "") + nf(pct, 1) + " %" : money(r.gain, 0)}</div><div>de gain total</div></div>
     <div class="grid">${card("Investi", money(r.investi, 0))}${card("Valeur", money(r.valeur, 0))}${card("Encaissé", money(r.encaisse, 0))}${card("Rendement", (pct > 0 ? "+" : "") + nf(pct, 1) + " %", cls(r.gain))}${card("Multiple", r.investi ? "×" + nf(num(r.valeur + r.encaisse) / num(r.investi), 2) : "—", "pos")}${card("Net d'impôt si je vends", money(r.netLatente, 0))}${card("Depuis", nf((Date.now() - first) / 31557600000, 1) + " ans")}${card("Plus grosse position", top && r.valeur ? esc(top.a) + " " + nf(100 * num(top.val) / num(r.valeur), 0) + " %" : "—")}</div>
     ${graphe(pts, p => opt.discret ? (p.investi ? 100 * num(p.gain) / num(p.investi) : 0) : conv(p.gain), opt.discret ? "Rendement au fil du temps" : "Gain total au fil du temps")}
-    <p class="muted">Avant impôt. Information personnelle, pas un conseil en investissement : le passé ne préjuge pas de la suite.</p>`;
+    <p class="muted">Avant impôt. Information personnelle, pas un conseil en investissement : le passé ne préjuge pas de la suite.</p>${analyses.vue(contexte(), r)}`;
   },
   set() {
     const o = (v, t, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${t}</option>`;
@@ -149,6 +150,7 @@ function render(keep = false) {
   nav.innerHTML = [["pf", "Cryptos"], ["sim", "Simuler"], ["px", "Cours"], ["show", "Bilan"], ["tax", "Impôts"], ["set", "Réglages"]].map(([k, t]) => `<button data-k="${k}" class="${k === tab ? "on" : ""}">${t}</button>`).join("");
   if (tab === "sim") simulateur.brancher(contexte());
   if (tab === "px") cours.brancher(contexte());
+  if (tab === "show") analyses.brancher(contexte());
   if (tab === "tax") declaration.brancher(contexte());
   if (tab === "ops") ecranOps.brancher(contexte());
   const on = (id, ev, fn) => { const e = document.getElementById(id); if (e) e[ev] = fn; };
