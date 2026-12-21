@@ -166,6 +166,26 @@ function render(keep = false) {
     catch (x) { document.getElementById("bioMsg").textContent = "Activation impossible : " + x.message; }
   });
 }
+// Tirer vers le bas sur « Cryptos » : actualise les prix SANS recharger la page (qui verrouillerait l'appli).
+let depart = null, tirage = 0;
+const bulle = Object.assign(document.createElement("div"), { id: "tirer", hidden: true });
+document.body.append(bulle);
+addEventListener("touchstart", e => { depart = M && tab === "pf" && scrollY <= 0 && e.touches.length === 1 ? e.touches[0].clientY : null; tirage = 0; }, { passive: true });
+addEventListener("touchmove", e => {
+  if (depart === null) return;
+  tirage = e.touches[0].clientY - depart;
+  bulle.hidden = tirage < 20; bulle.textContent = tirage > 90 ? "↻ Relâche pour actualiser" : "↓ Tire pour actualiser";
+}, { passive: true });
+addEventListener("touchend", async () => {
+  if (depart === null || tirage <= 90) { depart = null; bulle.hidden = true; return; }
+  depart = null; bulle.hidden = false; bulle.textContent = "Actualisation…";
+  const avant = lastFetch;
+  await actualiser();
+  bulle.textContent = lastFetch !== avant ? "Prix actualisés ✓" : "Prix non reçus (hors ligne ?)";
+  setTimeout(() => (bulle.hidden = true), 1500);
+});
+addEventListener("touchcancel", () => { depart = null; bulle.hidden = true; });
+
 nav.onclick = e => { const k = e.target.dataset.k; if (k) { tab = k; render(); scrollTo(0, 0); } };
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 ecranOuverture();
