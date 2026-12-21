@@ -21,7 +21,7 @@ export function vue(ctx) {
     <label class="t" for="smode">Mode de saisie</label><select id="smode">${modes.map(([v, t]) => `<option value="${v}" ${v === sim.mode ? "selected" : ""}>${t}</option>`).join("")}</select>
     ${saisie}
     ${champ("prix", "Prix de vente (€ par unité)", sim.prix ?? brut(ctx.spot[sim.asset], 6))}
-    <button id="marche">↺ Suivre le prix du marché</button>
+    <button id="marche">↺ Prix du marché en direct</button><p class="muted" id="marcheMsg" role="status"></p>
     ${champ("frais", "Frais de vente (€, facultatif)", sim.frais, "0")}
     <details id="achat" ${sim.achat ? "open" : ""}><summary class="muted">Ajouter un achat AVANT cette vente</summary>
       <label class="t" for="ba">Crypto achetée</label><input id="ba" autocapitalize="characters" value="${ctx.esc(sim.ba)}" placeholder="BTC">
@@ -77,7 +77,17 @@ export function brancher(ctx) {
   document.querySelectorAll("[data-pct]").forEach(b => (b.onclick = () => { sim.pct = Number(b.dataset.pct); document.getElementById("pct").value = sim.pct; calculer(ctx); }));
   for (const k of ["qte", "montant", "net", "frais", "ba", "bq", "be", "bf"]) on(k, "oninput", e => { sim[k] = e.target.value; calculer(ctx); });
   on("prix", "oninput", e => { sim.prix = e.target.value; calculer(ctx); });
-  on("marche", "onclick", () => { sim.prix = null; document.getElementById("prix").value = brut(ctx.spot[sim.asset], 6); calculer(ctx); });
+  on("marche", "onclick", async () => {
+    const dire = t => { const m = document.getElementById("marcheMsg"); if (m) m.textContent = t; };
+    sim.prix = null; dire("Recherche du prix…");
+    const avant = ctx.heure();
+    await ctx.actualiser();
+    const champPrix = document.getElementById("prix");
+    if (!champPrix || sim.prix !== null) return;          // ecran quitte, ou prix retape entre-temps
+    champPrix.value = brut(ctx.spot[sim.asset], 6); calculer(ctx);
+    const h = ctx.heure();
+    dire(h && h !== avant ? "✓ Prix reçu à " + h.toLocaleTimeString("fr-FR") : "Prix non reçu (hors ligne ?) : dernier prix connu affiché.");
+  });
   on("achat", "ontoggle", e => (sim.achat = e.target.open));
   calculer(ctx);
 }

@@ -83,12 +83,12 @@ async function synchroniser(source) {
 
 // ---------------------------------------------------------------- prix en direct
 async function getJson(url) { const r = await fetch(url, { cache: "no-store" }); if (!r.ok) throw new Error(r.status); return r.json(); }
-let busy = false;
-async function actualiser() {
-  if (!M || busy) return; busy = true;
+let enCours = null;
+function actualiser() { return (enCours ??= chercherPrix().finally(() => (enCours = null))); }
+async function chercherPrix() {
+  if (!M) return;
   const got = await Promise.allSettled([...held(M.res.hold).map(async a => [a, D((await getJson(`https://api.coinbase.com/v2/prices/${encodeURIComponent(a)}-EUR/spot`)).data.amount)]),
     getJson("https://api.coinbase.com/v2/exchange-rates?currency=EUR").then(j => ["_usd", Number(j.data.rates.USD)])]);
-  busy = false;
   if (!M) return;
   let ok = false;
   for (const g of got) if (g.status === "fulfilled") { const [a, v] = g.value; if (a === "_usd") usdRate = v; else { spot[a] = v; ok = true; } }
@@ -104,7 +104,7 @@ function graphe(pts, val, label) {
   const line = v.map((n, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(n).toFixed(1)}`).join("");
   return `<h2>${label}</h2><div class="card"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}"><path d="${line}L${W} ${y(0)}L0 ${y(0)}Z" fill="#22c55e30"/><path d="${line}" fill="none" stroke="#22c55e" stroke-width="3"/><line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="#64748b" stroke-dasharray="4"/></svg><div class="row muted"><span>${date(pts[0].d)}</span><span>${date(pts.at(-1).d)}</span></div></div>`;
 }
-const contexte = () => ({ enregistrer, synchroniser, M, get P() { return P; }, spot, money, nf, tmi, conv, date, devise: () => (opt.usd && usdRate ? "$" : "€"), cls, card, esc, discret: () => opt.discret, redessiner: () => render(),
+const contexte = () => ({ actualiser, heure: () => lastFetch, enregistrer, synchroniser, M, get P() { return P; }, spot, money, nf, tmi, conv, date, devise: () => (opt.usd && usdRate ? "$" : "€"), cls, card, esc, discret: () => opt.discret, redessiner: () => render(),
   eur: x => (opt.discret ? "••••" : nf(num(x), 2) + " €") });
 const views = {
   sim: () => simulateur.vue(contexte()),
