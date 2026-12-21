@@ -1,5 +1,6 @@
 import { ouvrirCoffre } from "./coffre.js";
 import * as empreinte from "./empreinte.js";
+import * as simulateur from "./simulateur.js";
 import { D, S, mul, num, charger, resume, serie, taxSummary, held, year } from "./moteur.js";
 
 const app = document.getElementById("app"), nav = document.getElementById("nav");
@@ -61,7 +62,7 @@ async function actualiser() {
   if (!M) return;
   let ok = false;
   for (const g of got) if (g.status === "fulfilled") { const [a, v] = g.value; if (a === "_usd") usdRate = v; else { spot[a] = v; ok = true; } }
-  if (ok) { lastFetch = new Date(); if (tab !== "set") render(true); }
+  if (ok) { lastFetch = new Date(); if (tab === "sim") simulateur.calculer(contexte()); else if (tab !== "set") render(true); }   // pas de redessin pendant une saisie
 }
 function autoRefresh(on) { opt.auto = on; clearInterval(timer); timer = on ? setInterval(() => !document.hidden && actualiser(), 3000) : null; }
 
@@ -73,7 +74,10 @@ function graphe(pts, val, label) {
   const line = v.map((n, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(n).toFixed(1)}`).join("");
   return `<h2>${label}</h2><div class="card"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}"><path d="${line}L${W} ${y(0)}L0 ${y(0)}Z" fill="#22c55e30"/><path d="${line}" fill="none" stroke="#22c55e" stroke-width="3"/><line x1="0" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="#64748b" stroke-dasharray="4"/></svg><div class="row muted"><span>${date(pts[0].d)}</span><span>${date(pts.at(-1).d)}</span></div></div>`;
 }
+const contexte = () => ({ M, spot, money, nf, tmi, cls, card, esc, discret: () => opt.discret, redessiner: () => render(),
+  eur: x => (opt.discret ? "••••" : nf(num(x), 2) + " €") });
 const views = {
+  sim: () => simulateur.vue(contexte()),
   pf(r) {
     return `<h1>Portefeuille</h1>${card("Valeur aujourd'hui", money(r.valeur))}
     <div class="grid">${card("Prix d'acquisition restant", money(M.res.acq))}${card("Plus-value latente", money(r.latente), cls(r.latente))}${card("Impôt estimé", money(r.impot))}${card("Net d'impôt", money(r.netLatente), cls(r.netLatente))}</div>
@@ -112,7 +116,8 @@ function render(keep = false) {
   const y = scrollY, open = [...document.querySelectorAll("details")].map(d => d.open);
   app.innerHTML = views[tab](resume(M.txs, M.res, spot, tmi()));
   if (keep) { document.querySelectorAll("details").forEach((d, i) => (d.open = !!open[i])); scrollTo(0, y); }
-  nav.innerHTML = [["pf", "Portefeuille"], ["show", "Présentation"], ["tax", "Cessions"], ["set", "Réglages"]].map(([k, t]) => `<button data-k="${k}" class="${k === tab ? "on" : ""}">${t}</button>`).join("");
+  nav.innerHTML = [["pf", "Portefeuille"], ["sim", "Simuler"], ["show", "Présentation"], ["tax", "Cessions"], ["set", "Réglages"]].map(([k, t]) => `<button data-k="${k}" class="${k === tab ? "on" : ""}">${t}</button>`).join("");
+  if (tab === "sim") simulateur.brancher(contexte());
   const on = (id, ev, fn) => { const e = document.getElementById(id); if (e) e[ev] = fn; };
   on("refresh", "onclick", actualiser);
   on("auto", "onchange", e => autoRefresh(e.target.checked));

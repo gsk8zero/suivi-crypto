@@ -114,3 +114,27 @@ export function charger(payload, mode = "zero") {
   const txs = transactions(payload.fichiers["transactions.csv"]);
   return { txs, prices, res: compute(txs, prices, mode) };
 }
+
+// Portage de crypto_fisc/simulate.py : vente (et achat eventuel avant) sur une COPIE du portefeuille reel.
+export function simuler(res, spot, { asset, qty, price, fee = 0n, buy = null, tmi = null, now = Date.now() }) {
+  const hold = new Map(res.hold); let acq = res.acq; const px = { ...spot };
+  if (buy) { hold.set(buy.asset, (hold.get(buy.asset) || 0n) + buy.qty); acq += buy.eur + buy.fee; if (buy.qty > 0n) px[buy.asset] = div(buy.eur, buy.qty); }
+  const brut = mul(qty, price), sale = qty ? div(brut, qty) : null;
+  let valeur = 0n; const missing = [];
+  for (const [a, q] of hold) { if (q <= EPS) continue; const p = (a === asset && sale) || px[a]; if (!p) missing.push(a); else valeur += mul(q, p); }
+  if (valeur < brut) valeur = brut;
+  const fraction = valeur > 0n ? acq * brut / valeur : 0n, net = brut - fee;
+  const cession = { ts: now, asset, qty, brut, frais: fee, net, valeur, acq, fraction, pv: net - fraction, complete: !missing.length };
+  const y = year(now), avant = taxSummary(res.cessions, y, tmi), apres = taxSummary([...res.cessions, cession], y, tmi);
+  const extra = apres.impot - avant.impot;
+  return { cession, avant, apres, extra, poche: net - extra, missing };
+}
+
+// Plus petite quantite dont le net apres impot atteint l'objectif (dichotomie, comme sur le Mac).
+export function quantitePourNet(res, spot, params, hold, objectif) {
+  const net = q => simuler(res, spot, { ...params, qty: q }).poche;
+  if (net(hold) < objectif) return { qty: hold, atteint: false };
+  let lo = 0n, hi = hold;
+  for (let i = 0; i < 100; i++) { const mid = (lo + hi) / 2n; if (net(mid) >= objectif) hi = mid; else lo = mid; }
+  return { qty: hi, atteint: true };
+}
