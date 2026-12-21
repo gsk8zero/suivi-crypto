@@ -1,10 +1,11 @@
 import { ouvrirCoffre } from "./coffre.js";
+import * as empreinte from "./empreinte.js";
 import { D, S, mul, num, charger, resume, serie, taxSummary, held, year } from "./moteur.js";
 
 const app = document.getElementById("app"), nav = document.getElementById("nav");
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch { return false; } }, del: k => { try { localStorage.removeItem(k); } catch {} } };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-let P = null, M = null, spot = {}, usdRate = null, lastFetch = null, timer = null, tab = "pf";
+let mdp = "", P = null, M = null, spot = {}, usdRate = null, lastFetch = null, timer = null, tab = "pf";
 const opt = { usd: store.get("usd") === "1", discret: store.get("discret") === "1", tmi: store.get("tmi") || "", mode: store.get("mode") || "zero", auto: false };
 
 const conv = x => num(x) * (opt.usd && usdRate ? usdRate : 1);
@@ -17,27 +18,35 @@ const card = (t, v, c = "") => `<div class="card"><div class="t">${t}</div><div 
 
 // ---------------------------------------------------------------- ouverture
 function ecranOuverture(msg = "") {
-  clearInterval(timer); timer = null; P = M = null; nav.hidden = true;
-  const saved = store.get("coffre");
+  clearInterval(timer); timer = null; opt.auto = false; mdp = ""; P = M = null; nav.hidden = true;
+  const saved = store.get("coffre"), bio = saved && empreinte.disponible() && empreinte.active();
   app.innerHTML = `<h1>Suivi Crypto</h1><p class="muted">Tes données sont déchiffrées sur ce téléphone, jamais envoyées ailleurs.</p>
-  <div class="card"><div class="t">1. Coffre</div><p class="muted">${saved ? "Un coffre est déjà enregistré sur cet appareil." : "Choisis le fichier suivi-crypto.coffre dans Google Drive."}</p>
-  <input type="file" id="file" aria-label="Fichier coffre"></div>
-  <form class="card" id="f"><div class="t">2. Mot de passe</div><input type="password" id="pw" autocomplete="current-password" placeholder="Phrase de passe"><button class="primary">Ouvrir</button>
-  <p class="neg" id="err">${esc(msg)}</p></form>`;
+  ${bio ? `<button class="primary" id="bio">👆 Ouvrir avec l'empreinte</button>` : ""}
+  <form class="card" id="f">${saved ? "" : `<div class="t">Coffre</div><p class="muted">Choisis suivi-crypto.coffre dans Google Drive (une seule fois).</p>`}
+  <input type="file" id="file" aria-label="Fichier coffre" ${saved ? "hidden" : ""}>
+  <div class="t" style="margin-top:10px">Phrase de passe</div><input type="password" id="pw" autocomplete="current-password"><button ${bio ? "" : 'class="primary"'}>Ouvrir</button>
+  <p class="neg" id="err">${esc(msg)}</p></form>
+  ${saved ? `<button id="other">Charger un coffre plus récent</button>` : ""}`;
   let text = saved;
-  document.getElementById("file").onchange = async e => { text = await e.target.files[0]?.text(); };
-  document.getElementById("f").onsubmit = async e => {
-    e.preventDefault();
-    const err = document.getElementById("err");
+  const err = document.getElementById("err"), file = document.getElementById("file");
+  file.onchange = async () => { text = await file.files[0]?.text(); err.textContent = text ? "Nouveau fichier choisi : ouvre-le." : ""; };
+  const other = document.getElementById("other");
+  if (other) other.onclick = () => file.click();
+  const ouvrir = async pw => {
     if (!text) { err.textContent = "Choisis d'abord le fichier coffre."; return; }
     err.textContent = "Déchiffrement…";
-    try {
-      P = await ouvrirCoffre(text, document.getElementById("pw").value);
-      M = charger(P, opt.mode);
-    } catch (x) { err.textContent = x.message; return; }
+    try { P = await ouvrirCoffre(text, pw); M = charger(P, opt.mode); }
+    catch (x) { err.textContent = x.message; return; }
+    mdp = pw;
     store.set("coffre", text);             // copie CHIFFREE, pour la prochaine ouverture hors ligne
     for (const a of held(M.res.hold)) spot[a] = M.prices.last(a) ?? 0n;
-    nav.hidden = false; render(); actualiser();
+    tab = "pf"; nav.hidden = false; render(); actualiser();
+  };
+  document.getElementById("f").onsubmit = e => { e.preventDefault(); ouvrir(document.getElementById("pw").value); };
+  const bouton = document.getElementById("bio");
+  if (bouton) bouton.onclick = async () => {
+    try { await ouvrir(await empreinte.motDePasse()); }
+    catch { err.textContent = "Empreinte non reconnue : tape la phrase de passe."; }
   };
 }
 
@@ -93,8 +102,9 @@ const views = {
     <label class="chk"><input type="checkbox" id="discret" ${opt.discret ? "checked" : ""}>Mode discret (masquer les montants)</label>
     <div class="t">Imposition</div><select id="tmi">${o("", "Flat tax 30 %", opt.tmi)}${["0.11", "0.30", "0.41", "0.45"].map(v => o(v, "Barème : TMI " + Math.round(v * 100) + " %", opt.tmi)).join("")}</select>
     <div class="t" style="margin-top:14px">Rewards</div><select id="mode">${o("zero", "Prix d'acquisition nul (défaut)", opt.mode)}${o("bnc", "Imposés à la réception (BNC)", opt.mode)}</select></div>
-    <button id="lock">Verrouiller / changer de coffre</button><button id="forget">Effacer le coffre de ce téléphone</button>
-    <p class="muted">Pour mettre à jour : lance « Synchroniser » sur le Mac, puis « Verrouiller » ici et choisis de nouveau le fichier.</p>`;
+    ${empreinte.disponible() ? `<button id="bioToggle">${empreinte.active() ? "Désactiver l'empreinte" : "👆 Activer l'ouverture par empreinte"}</button><p class="muted" id="bioMsg">Toute personne pouvant déverrouiller ce téléphone pourra alors ouvrir l'appli.</p>` : ""}
+    <button id="lock">Verrouiller</button><button id="forget">Effacer le coffre de ce téléphone</button>
+    <p class="muted">Pour mettre à jour : lance « Synchroniser » sur le Mac, puis « Verrouiller » ici et « Charger un coffre plus récent ».</p>`;
   },
 };
 
@@ -110,7 +120,11 @@ function render(keep = false) {
   on("tmi", "onchange", e => { opt.tmi = e.target.value; store.set("tmi", opt.tmi); });
   on("mode", "onchange", e => { opt.mode = e.target.value; store.set("mode", opt.mode); M = charger(P, opt.mode); });
   on("lock", "onclick", () => ecranOuverture());
-  on("forget", "onclick", () => { store.del("coffre"); ecranOuverture(); });
+  on("forget", "onclick", () => { store.del("coffre"); empreinte.oublier(); ecranOuverture(); });
+  on("bioToggle", "onclick", async () => {
+    try { if (empreinte.active()) empreinte.oublier(); else await empreinte.activer(mdp); render(); }
+    catch (x) { document.getElementById("bioMsg").textContent = "Activation impossible : " + x.message; }
+  });
 }
 nav.onclick = e => { const k = e.target.dataset.k; if (k) { tab = k; render(); scrollTo(0, 0); } };
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
